@@ -1,6 +1,6 @@
 # AI 뉴스 브리핑 뷰어
 
-해외 AI 원천 소식과 국내 IT·경제 뉴스를 매일 새벽 자동으로 모으고, 영문 기사를 한국어로 번역해 아침에 한곳에서 읽을 수 있게 해 주는 개인 뉴스 서비스입니다.
+해외 AI 원천 소식과 국내 IT 뉴스를 매일 새벽 자동으로 모으고, 영문 기사를 한국어로 번역해 아침에 한곳에서 읽을 수 있게 해 주는 개인 뉴스 서비스입니다.
 
 ![PC 화면 — 기사 목록과 본문 읽기](news-viewer/frontend/review/issue-22/after_desktop_detail.png)
 
@@ -82,9 +82,9 @@ flowchart LR
 
 | 출처 | 수집 내용 | 번역 |
 | :--- | :--- | :---: |
-| 네이버뉴스 | IT/과학, 경제, 국제 섹션 최신 기사 | 한국어 원문 |
+| 네이버뉴스 | IT/과학 섹션 최신 기사 | 한국어 원문 |
 | GeekNews | 국내 개발·기술·AI 토픽 | 한국어 원문 |
-| Google News | 글로벌 경제·AI 뉴스 | 번역 |
+| Google News | 글로벌 AI 뉴스 | 번역 |
 | Reddit AI | `r/LocalLLaMA`, `r/singularity` 인기 글 | 번역 |
 | GitHub Trending | 오늘의 트렌딩 저장소 중 AI·LLM 프로젝트 | 번역 |
 | Hugging Face | 공식 블로그, Daily Papers | 번역 |

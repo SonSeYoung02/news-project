@@ -17,10 +17,8 @@ _MAX_ARTICLES_PER_SECTION = 5
 # 네이버뉴스 정리 후 본문 최소 길이(150자): 사진·단신 기사나 캡션·저작권 문구 제거 후
 # 실질적 기사 문맥이 남지 않는 짧은 본문을 저장 대상에서 제외하기 위한 기준.
 _MIN_BODY_LENGTH = 150
-_SECTION_URLS = [
-    "https://news.naver.com/section/105",  # IT/과학
-    "https://news.naver.com/section/101",  # 경제
-    "https://news.naver.com/section/104",  # 세계
+_SECTIONS = [
+    ("https://news.naver.com/section/105", "IT"),  # IT/과학
 ]
 _BODY_SELECTORS = (
     "#dic_area",
@@ -133,7 +131,7 @@ def fetch() -> list[dict[str, Any]]:
 
     try:
         with create_safe_client() as client:
-            for section_url in _SECTION_URLS:
+            for section_url, category in _SECTIONS:
                 try:
                     resp = safe_get(client, section_url, timeout=REQUEST_TIMEOUT, expected_kind="html")
                     soup = BeautifulSoup(resp.text, "lxml")
@@ -180,6 +178,7 @@ def fetch() -> list[dict[str, Any]]:
                                 "content": content,
                                 "published_at": datetime.now().isoformat(),
                                 "crawled_at": datetime.now().isoformat(),
+                                "major_category": category,
                             }
                         )
                 except Exception as e:

@@ -91,33 +91,9 @@ SECTION_105_HTML = _make_section_html(
     ],
 )
 
-SECTION_101_HTML = _make_section_html(
-    "경제",
-    [
-        ("138", "0002249121", "바이오 생산 공장 증설 계획 확정", False),
-        ("018", "0006412041", "국내 증시 외국인 순매수 전환", False),
-        ("022", "0004176330", "한국은행 기준금리 동결 결정 배경", False),
-        ("056", "0012296501", "수출 기업 환율 변동성 대응 강화", False),
-        ("001", "0016449872", "코스피 주요 종목 정기 변경 발표", False),
-        ("009", "0005111111", "여섯 번째 경제 기사 제목은 상한 초과", False),
-    ],
-)
-
-SECTION_104_HTML = _make_section_html(
-    "세계",
-    [
-        ("022", "0004176131", "유럽연합 인공지능 규제법 시행 준비", False),
-        ("421", "0009295825", "글로벌 반도체 공급망 재편 가속화", False),
-        ("001", "0016450170", "APEC 정상회의 다자 무역 논의 개막", False),
-        ("001", "0016447784", "미 연준 통화정책 회의 의사록 공개", False),
-        ("028", "0002832796", "국제 에너지 시장 원유 수요 전망", False),
-        ("003", "0013000001", "여섯 번째 세계 기사 제목은 상한 초과", False),
-    ],
-)
-
 
 def test_fetch_uses_updated_section_urls_and_skips_thumb_and_comment_links():
-    """변경된 /section/105·101·104 주소로 섹션당 최대 5건의 실제 기사 제목과 본문을 수집한다."""
+    """IT/과학(/section/105) 주소로 최대 5건의 실제 기사 제목·본문과 IT 카테고리를 수집한다."""
     requested_urls: list[str] = []
     long_body = [
         "국내외 산업 전반에서 인공지능 전환과 보안 강화 움직임이 빠르게 확산하고 있다. " * 4,
@@ -133,10 +109,6 @@ def test_fetch_uses_updated_section_urls_and_skips_thumb_and_comment_links():
             return httpx.Response(500, text="Internal Server Error", headers={"Content-Type": "text/html"})
         if req.url.host == "news.naver.com" and req.url.path == "/section/105":
             return httpx.Response(200, text=SECTION_105_HTML, headers={"Content-Type": "text/html"})
-        if req.url.host == "news.naver.com" and req.url.path == "/section/101":
-            return httpx.Response(200, text=SECTION_101_HTML, headers={"Content-Type": "text/html"})
-        if req.url.host == "news.naver.com" and req.url.path == "/section/104":
-            return httpx.Response(200, text=SECTION_104_HTML, headers={"Content-Type": "text/html"})
         if req.url.host == "n.news.naver.com" and req.url.path.startswith("/mnews/article/comment/"):
             return httpx.Response(200, text="<html><body>comment</body></html>", headers={"Content-Type": "text/html"})
         if req.url.host == "n.news.naver.com" and req.url.path.startswith("/mnews/article/"):
@@ -154,43 +126,47 @@ def test_fetch_uses_updated_section_urls_and_skips_thumb_and_comment_links():
         articles = naver.fetch()
 
     assert "https://news.naver.com/section/105" in requested_urls
-    assert "https://news.naver.com/section/101" in requested_urls
-    assert "https://news.naver.com/section/104" in requested_urls
+    assert not any("/section/101" in u or "/section/104" in u for u in requested_urls)
     assert not any("main.naver" in u or "/section/001" in u for u in requested_urls)
     assert not any("/article/comment/" in u for u in requested_urls)
 
     article_requests = [u for u in requested_urls if "n.news.naver.com/mnews/article/" in u]
-    assert len(article_requests) == 15
+    assert len(article_requests) == 5
 
-    assert len(articles) == 15
+    assert len(articles) == 5
     titles = [a["title"] for a in articles]
     assert "동영상뉴스" not in titles
     assert "인공지능 보안 점검 확대 발표" in titles
-    assert "바이오 생산 공장 증설 계획 확정" in titles
-    assert "유럽연합 인공지능 규제법 시행 준비" in titles
     assert "여섯 번째 IT 기사 제목은 상한 초과" not in titles
     assert all(a["source"] == "네이버뉴스" for a in articles)
+    assert all(a["major_category"] == "IT" for a in articles)
     assert all("인공지능 전환과 보안 강화" in a["content"] for a in articles)
 
 
-def test_fetch_continues_remaining_sections_when_one_section_fails():
-    """한 섹션이 500 오류로 실패해도 나머지 유효 섹션 기사는 정상 수집한다."""
+def test_fetch_handles_section_and_article_failures_gracefully():
+    """IT/과학 섹션 500 오류 시 빈 목록을 반환하고, 일부 기사 본문 요청 실패 시 나머지 기사는 정상 수집한다."""
     section_html = _make_section_html(
-        "경제",
-        [("138", "0002249121", "한 섹션 장애에도 나머지 섹션 정상 수집", False)],
-    )
-    world_html = _make_section_html(
-        "세계",
-        [("022", "0004176131", "세계 섹션 정상 수집 확인 기사", False)],
+        "IT/과학",
+        [
+            ("138", "0002249121", "본문 요청이 실패하는 첫 번째 IT 기사", False),
+            ("022", "0004176131", "정상 수집되는 두 번째 IT 기사", False),
+        ],
     )
 
-    def respond(req: httpx.Request) -> httpx.Response:
+    def respond_section_500(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="Server Error", headers={"Content-Type": "text/html"})
+
+    with patch(
+        "crawlers.naver.create_safe_client",
+        side_effect=lambda **kw: create_safe_client(transport=httpx.MockTransport(respond_section_500), **kw),
+    ):
+        assert naver.fetch() == []
+
+    def respond_partial(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/section/105":
-            return httpx.Response(500, text="Server Error", headers={"Content-Type": "text/html"})
-        if req.url.path == "/section/101":
             return httpx.Response(200, text=section_html, headers={"Content-Type": "text/html"})
-        if req.url.path == "/section/104":
-            return httpx.Response(200, text=world_html, headers={"Content-Type": "text/html"})
+        if req.url.path == "/mnews/article/138/0002249121":
+            return httpx.Response(500, text="Server Error", headers={"Content-Type": "text/html"})
         return httpx.Response(
             200,
             text=_make_article_html("테스트 제목", ["충분한 길이의 정상 본문 문단입니다. " * 8]),
@@ -199,14 +175,12 @@ def test_fetch_continues_remaining_sections_when_one_section_fails():
 
     with patch(
         "crawlers.naver.create_safe_client",
-        side_effect=lambda **kw: create_safe_client(transport=httpx.MockTransport(respond), **kw),
+        side_effect=lambda **kw: create_safe_client(transport=httpx.MockTransport(respond_partial), **kw),
     ):
         articles = naver.fetch()
 
-    assert [a["title"] for a in articles] == [
-        "한 섹션 장애에도 나머지 섹션 정상 수집",
-        "세계 섹션 정상 수집 확인 기사",
-    ]
+    assert [a["title"] for a in articles] == ["정상 수집되는 두 번째 IT 기사"]
+    assert articles[0]["major_category"] == "IT"
 
 
 def test_fetch_article_content_extracts_body_and_handles_fallbacks():
@@ -255,18 +229,18 @@ def test_fetch_article_content_extracts_body_and_handles_fallbacks():
         assert naver._fetch_article_content(client, "https://n.news.naver.com/mnews/article/001/500") == ""
 
 
-def test_fetch_respects_max_five_requests_per_section_and_deduplicates_across_sections():
-    """한 섹션에 6건 이상이 있고 섹션 간 중복 URL이 있어도 섹션당 요청 5건 상한과 중복 제거를 유지한다."""
+def test_fetch_respects_max_five_requests_per_section_and_deduplicates_urls():
+    """IT/과학 섹션에 중복 URL과 6건 이상 기사가 있어도 중복을 제거하고 요청 5건 상한을 유지한다."""
     requested_articles: list[str] = []
-    dup_item = ("999", "0000000001", "섹션 간 중복 노출되는 주요 기사 제목", False)
-    items_7 = [dup_item] + [
+    dup_item = ("999", "0000000001", "섹션 내 중복 노출되는 주요 기사 제목", False)
+    items_with_dup = [dup_item, dup_item] + [
         ("100", f"000000000{i}", f"유효 기사 제목 번호 {i} 테스트입니다", False) for i in range(2, 8)
     ]
-    html_7 = _make_section_html("IT/과학", items_7)
+    html_with_dup = _make_section_html("IT/과학", items_with_dup)
 
     def respond(req: httpx.Request) -> httpx.Response:
         if req.url.path.startswith("/section/"):
-            return httpx.Response(200, text=html_7, headers={"Content-Type": "text/html"})
+            return httpx.Response(200, text=html_with_dup, headers={"Content-Type": "text/html"})
         requested_articles.append(str(req.url))
         return httpx.Response(
             200,
@@ -280,11 +254,9 @@ def test_fetch_respects_max_five_requests_per_section_and_deduplicates_across_se
     ):
         articles = naver.fetch()
 
-    # 섹션 1: 5건 요청 (999/1 + 100/2..5)
-    # 섹션 2, 3: 999/1, 100/2..5는 이미 seen_urls에 있어 요청 없이 스킵되고 100/6, 100/7만 추가 요청됨 -> 총 7건
-    assert len(articles) == 7
-    assert len(requested_articles) == 7
-    assert len({a["url"] for a in articles}) == 7
+    assert len(articles) == 5
+    assert len(requested_articles) == 5
+    assert len({a["url"] for a in articles}) == 5
 
 
 def test_fetch_article_content_removes_photo_captions_and_cleans_paragraphs():

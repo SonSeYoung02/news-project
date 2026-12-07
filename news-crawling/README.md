@@ -58,7 +58,8 @@ news-crawling/
 
 1. **원문 수집 및 DB 즉시 저장 (01:00 KST)**:
    - 기본 활성화된 7개 소스에서 기사를 수집하여 원문 그대로 `articles` 테이블에 우선 저장합니다. (`Reddit AI`는 `REDDIT_ENABLED=false` 기본값으로 비활성화되어 있으며 `1`/`true`/`yes` 설정 시 활성화됩니다.)
-   - 이미 저장된 기사는 출처의 최신 정보로 갱신하며, 요약(`summarize`)이나 분류(`classify`) 호출은 전면 배제합니다.
+   - 허용 Category는 `AI`와 `IT` 두 가지뿐이며 각 Source의 수집 경로가 정합니다. (네이버뉴스 IT/과학 `105` → `IT`, Google News AI 검색어·GeekNews·GitHub Trending·Hugging Face·arXiv·dev.to·Reddit AI → `AI`. 경제·국제 수집 경로는 제거되었습니다.)
+   - 이미 저장된 기사는 출처의 최신 정보로 갱신하며, 요약이나 재분류 호출은 전면 배제합니다.
 2. **번역 대기열 큐 생성 및 정렬**:
    - 한국어 소스는 번역 대상에서 제외합니다. 판별 기준은 크롤러가 저장하는 실제 출처 문자열 `네이버뉴스`, `GeekNews`와 레거시 값 `naver`, `geeknews`이며 대소문자를 구분하지 않습니다(`translation/queue.py`의 `KOREAN_SOURCES`).
    - 크롤러의 `source` 문자열을 바꾸면 `KOREAN_SOURCES`와 백엔드의 한국어 출처 목록(`news-viewer/backend/main.py`)을 함께 갱신해야 합니다.
@@ -164,3 +165,18 @@ python -m pytest tests/test_pipeline_integration.py -v
 
 > [!NOTE]
 > 실행 결과의 `pending_translation`은 보류 기사 수이며 DB의 `pending` 상태로 전환했다는 뜻은 아닙니다. `failed_translation`도 영구 오류로 실패 시도를 기록한 기사 수로, DB 상태가 모두 `failed`라는 뜻은 아닙니다.
+
+### 기존 DB의 경제·국제 기사 정리
+
+- `db.init_db()`(Docker 컨테이너 기동 시 `docker/entrypoint.sh` 또는 `python main.py --run` 실행 시 자동 호출)가 `db.cleanup_removed_categories()`를 멱등하게 실행해 `articles`의 기존 `경제`·`국제` 기사와 연관 `article_translations`·`translation_chunks` 레코드를 정리합니다. (`article_analysis` 테이블은 별도 이슈 범위이므로 건드리지 않습니다.)
+- **운영(라즈베리파이 Docker) 환경**: 재배포로 크롤러 컨테이너가 다시 시작될 때 공유 볼륨(`/data/news.db`)의 대상 데이터가 자동 정리됩니다. 실행 중인 컨테이너에서 수동으로 즉시 정리하려면 다음 명령을 실행합니다:
+
+```bash
+docker compose exec crawler python -c "from db import cleanup_removed_categories; print(cleanup_removed_categories())"
+```
+
+- **로컬 개발 환경**: `python main.py --run` 또는 아래 명령으로 정리할 수 있으며, 테스트용 `news.db` 파일은 삭제한 뒤 다시 초기화해도 됩니다:
+
+```bash
+python -c "from db import cleanup_removed_categories; print(cleanup_removed_categories())"
+```

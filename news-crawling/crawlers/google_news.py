@@ -39,7 +39,6 @@ _DEFAULT_GARTURL_CONTEXT = [
 _MIN_BODY_LENGTH = 200
 _MAX_BODY_LENGTH = 8000
 _QUERIES = [
-    ("global economy OR markets OR business", "경제"),
     ("artificial intelligence OR LLM OR generative AI", "AI"),
 ]
 
