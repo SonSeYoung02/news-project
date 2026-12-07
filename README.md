@@ -259,6 +259,7 @@ docker compose start crawler
 
 | 문서 | 내용 |
 | :--- | :--- |
+| [GLOSSARY.md](GLOSSARY.md) | 도메인 공통 용어집 |
 | [news-crawling/README.md](news-crawling/README.md) | 수집·번역 파이프라인 동작, 번역 운영 정책, 환경 설정 |
 | [news-viewer/backend/README.md](news-viewer/backend/README.md) | API 명세, 응답 필드, 데이터베이스 연동 |
 | [news-viewer/frontend/README.md](news-viewer/frontend/README.md) | 화면 구성, 디자인, 빌드·배포 |
