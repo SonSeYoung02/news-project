@@ -1,16 +1,206 @@
+import sqlite3
+
 import db
 
 
 def test_init_db_creates_all_tables(temp_db):
-    """DB 초기화 시 기사·분석·번역·청크·쿼터·락 테이블이 모두 생성된다."""
+    """새 DB 초기화 시 기사·번역·청크·쿼터·락 테이블이 생성되고 article_analysis는 생기지 않는다."""
     with db._connect() as conn:
         tables = [row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
     assert "articles" in tables
-    assert "article_analysis" in tables
+    assert "article_analysis" not in tables
     assert "article_translations" in tables
     assert "translation_chunks" in tables
     assert "translation_quota" in tables
     assert "crawl_locks" in tables
+
+
+def test_기존_DB에_article_analysis가_있으면_init_db가_테이블을_제거하고_기사와_번역은_보존한다(tmp_path, monkeypatch):
+    """article_analysis가 존재하는 기존 DB에서 init_db를 실행하면 해당 테이블만 제거되고 articles와 번역 데이터는 보존된다."""
+    db_path = tmp_path / "legacy_news.db"
+    monkeypatch.setenv("DB_PATH", str(db_path))
+
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            CREATE TABLE articles (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                url            TEXT UNIQUE NOT NULL,
+                source         TEXT NOT NULL,
+                title          TEXT NOT NULL,
+                content        TEXT NOT NULL,
+                published_at   TEXT,
+                crawled_at     TEXT NOT NULL,
+                summary        TEXT,
+                major_category TEXT,
+                sub_category   TEXT,
+                tags           TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE article_analysis (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id     INTEGER NOT NULL REFERENCES articles(id),
+                summary        TEXT,
+                major_category TEXT,
+                sub_category   TEXT,
+                tags           TEXT,
+                analyzed_at    TEXT NOT NULL,
+                UNIQUE(article_id)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE article_translations (
+                id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id         INTEGER NOT NULL REFERENCES articles(id),
+                content_hash       TEXT NOT NULL,
+                translated_title   TEXT,
+                translated_content TEXT,
+                language           TEXT NOT NULL DEFAULT 'ko',
+                status             TEXT NOT NULL DEFAULT 'pending',
+                attempts           INTEGER NOT NULL DEFAULT 0,
+                completed_at       TEXT,
+                model              TEXT,
+                last_error         TEXT,
+                created_at         TEXT NOT NULL,
+                updated_at         TEXT NOT NULL,
+                UNIQUE(article_id, content_hash)
+            )
+        """)
+        conn.execute(
+            """
+            INSERT INTO articles
+                (id, url, source, title, content, published_at, crawled_at, summary, major_category, sub_category, tags)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                1,
+                "https://example.com/en-legacy",
+                "devto",
+                "Legacy English Title",
+                "Legacy English Content",
+                "2026-11-10T00:00:00Z",
+                "2026-11-10T01:00:00",
+                "Legacy summary",
+                "AI",
+                "LLM",
+                '["AI"]',
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO article_analysis
+                (article_id, summary, major_category, sub_category, tags, analyzed_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (1, "폐기될 분석 요약", "IT", "클라우드", '["old"]', "2026-11-10T01:05:00"),
+        )
+        content_hash = db.compute_content_hash("Legacy English Title", "Legacy English Content")
+        conn.execute(
+            """
+            INSERT INTO article_translations
+                (article_id, content_hash, translated_title, translated_content, language, status, attempts, completed_at, model, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'ko', 'completed', 0, ?, ?, ?, ?)
+            """,
+            (
+                1,
+                content_hash,
+                "기존 한국어 제목",
+                "기존 한국어 본문",
+                "2026-11-10T01:10:00",
+                "gemini-2.5-flash",
+                "2026-11-10T01:05:00",
+                "2026-11-10T01:10:00",
+            ),
+        )
+        conn.commit()
+
+    db.init_db()
+
+    with db._connect() as conn:
+        tables = {
+            row["name"]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name != 'sqlite_sequence'"
+            ).fetchall()
+        }
+        article_row = conn.execute("SELECT * FROM articles WHERE id = 1").fetchone()
+        translation_row = conn.execute("SELECT * FROM article_translations WHERE article_id = 1").fetchone()
+
+    assert "article_analysis" not in tables
+    assert tables == {
+        "articles",
+        "article_translations",
+        "translation_chunks",
+        "translation_quota",
+        "crawl_locks",
+    }
+    assert article_row is not None
+    assert article_row["title"] == "Legacy English Title"
+    assert article_row["content"] == "Legacy English Content"
+    assert article_row["major_category"] == "AI"
+    assert translation_row is not None
+    assert translation_row["status"] == "completed"
+    assert translation_row["translated_title"] == "기존 한국어 제목"
+    assert translation_row["translated_content"] == "기존 한국어 본문"
+
+
+def test_init_db를_여러_번_실행해도_article_analysis_없이_동일한_테이블과_데이터가_유지된다(tmp_path, monkeypatch):
+    """init_db를 여러 번 반복 실행해도 멱등하게 article_analysis 없이 동일한 스키마와 데이터가 유지된다."""
+    db_path = tmp_path / "idempotent_news.db"
+    monkeypatch.setenv("DB_PATH", str(db_path))
+
+    db.init_db()
+    assert db.save_article(
+        {
+            "url": "https://example.com/idempotent-1",
+            "source": "devto",
+            "title": "Idempotent Title",
+            "content": "Idempotent Content",
+            "published_at": "2026-11-12T00:00:00Z",
+            "crawled_at": "2026-11-12T01:00:00",
+            "major_category": "AI",
+            "tags": ["AI"],
+        }
+    )
+    article_id = db.get_article_id_by_url("https://example.com/idempotent-1")
+    content_hash = db.compute_content_hash("Idempotent Title", "Idempotent Content")
+    db.get_or_create_translation(article_id, content_hash)
+    assert db.complete_article_translation(
+        article_id=article_id,
+        content_hash=content_hash,
+        translated_title="멱등 제목",
+        translated_content="멱등 본문",
+        model="gemini-2.5-flash",
+    )
+
+    def _snapshot() -> tuple[set[str], list[tuple], list[tuple]]:
+        with db._connect() as conn:
+            tables = {
+                row["name"]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name != 'sqlite_sequence'"
+                ).fetchall()
+            }
+            articles = [
+                tuple(row)
+                for row in conn.execute(
+                    "SELECT url, title, content, major_category FROM articles ORDER BY id"
+                ).fetchall()
+            ]
+            translations = [
+                tuple(row)
+                for row in conn.execute(
+                    "SELECT article_id, status, translated_title, translated_content FROM article_translations ORDER BY id"
+                ).fetchall()
+            ]
+        return tables, articles, translations
+
+    first_snapshot = _snapshot()
+    assert "article_analysis" not in first_snapshot[0]
+
+    for _ in range(3):
+        db.init_db()
+        assert _snapshot() == first_snapshot
 
 
 def test_compute_content_hash():

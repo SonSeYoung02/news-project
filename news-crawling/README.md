@@ -155,7 +155,6 @@ python -m pytest tests/test_pipeline_integration.py -v
 - `translation_chunks`: 구 청크 번역 방식의 분할 조각과 번역 상태를 보존하는 테이블. 기존 데이터·스키마 호환을 위해 유지하며, 현행 `main.py` → `translate_batch()` 묶음 번역 경로에서는 사용하지 않습니다.
 - `translation_quota`: 일일 호출량 및 토큰 수 영속화
 - `crawl_locks`: 단일 프로세스 실행 락
-- `article_analysis`: 이전 분석 데이터 보존용
 
 | 번역 상태 | 현행 묶음 번역 경로에서의 의미 |
 | --- | --- |
