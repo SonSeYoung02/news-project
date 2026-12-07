@@ -26,9 +26,9 @@ def test_categories_ordered_by_count_desc(client, seed_db):
     ]
 
 
-def test_categories_use_analysis_coalesce_and_exclude_null(client, seed_db):
-    """카테고리 집계는 article_analysis 대분류를 우선 반영하고 대분류가 NULL인 기사는 제외한다."""
-    # articles.major_category='IT' 이지만 article_analysis가 'AI'로 보강된 기사 2건
+def test_카테고리_집계는_article_analysis가_있어도_무시하고_articles_대분류만_집계하며_NULL은_제외한다(client, seed_db):
+    """카테고리 집계는 article_analysis 값이 있어도 무시하고 articles.major_category만 집계하며 NULL은 제외한다."""
+    # articles.major_category='IT' 이고 article_analysis에 'AI'가 들어있는 기사 2건
     for idx in range(1, 3):
         aid = seed_db.article(article_id=idx, major_category="IT")
         seed_db.analysis(article_id=aid, major_category="AI")
@@ -36,15 +36,14 @@ def test_categories_use_analysis_coalesce_and_exclude_null(client, seed_db):
     # articles.major_category만 'IT'인 기사 1건
     seed_db.article(article_id=3, major_category="IT")
 
-    # 원문·분석 모두 대분류가 NULL인 기사 1건 → 집계에서 제외되어야 함
+    # articles.major_category가 NULL인 기사 1건 → 집계에서 제외되어야 함
     aid_null = seed_db.article(article_id=4, major_category=None)
     seed_db.analysis(article_id=aid_null, major_category=None)
 
     resp = client.get("/categories")
     assert resp.status_code == 200
     assert resp.json() == [
-        {"major_category": "AI", "count": 2},
-        {"major_category": "IT", "count": 1},
+        {"major_category": "IT", "count": 3},
     ]
 
 

@@ -27,9 +27,7 @@ router = APIRouter()
 def get_articles(
     page: int = Query(1, ge=1, le=MAX_PAGE, description=f"페이지 번호 (1~{MAX_PAGE})"),
     size: int = Query(20, ge=1, le=100, description="페이지당 기사 수 (최대 100)"),
-    category: Optional[str] = Query(
-        None, max_length=MAX_FILTER_LENGTH, description="대분류 일치 필터 (예: AI, IT, 경제, 국제)"
-    ),
+    category: Optional[str] = Query(None, max_length=MAX_FILTER_LENGTH, description="대분류 일치 필터 (예: AI, IT)"),
     source: Optional[str] = Query(
         None, max_length=MAX_FILTER_LENGTH, description="출처 문자열 일치 필터 (예: 네이버뉴스, Google News, dev.to)"
     ),

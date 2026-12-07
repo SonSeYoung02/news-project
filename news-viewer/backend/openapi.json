@@ -75,10 +75,10 @@
                   "type": "null"
                 }
               ],
-              "description": "대분류 일치 필터 (예: AI, IT, 경제, 국제)",
+              "description": "대분류 일치 필터 (예: AI, IT)",
               "title": "Category"
             },
-            "description": "대분류 일치 필터 (예: AI, IT, 경제, 국제)"
+            "description": "대분류 일치 필터 (예: AI, IT)"
           },
           {
             "name": "source",
@@ -345,7 +345,7 @@
               }
             ],
             "title": "Summary",
-            "description": "요약. article_analysis 값 우선, 없으면 articles 값"
+            "description": "요약. 출처가 제공한 기사 요약문"
           },
           "major_category": {
             "anyOf": [
@@ -357,7 +357,7 @@
               }
             ],
             "title": "Major Category",
-            "description": "대분류 (예: AI, IT, 경제, 국제)"
+            "description": "대분류 (예: AI, IT)"
           },
           "sub_category": {
             "anyOf": [
@@ -535,7 +535,7 @@
           "major_category": {
             "type": "string",
             "title": "Major Category",
-            "description": "대분류 (article_analysis 값 우선)"
+            "description": "대분류 (예: AI, IT)"
           },
           "count": {
             "type": "integer",

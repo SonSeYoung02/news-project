@@ -64,7 +64,7 @@ def fetch_and_select_briefing_articles(
             if has_trans
             else ""
         )
-        select_fields = _article_select_fields(has_trans=has_trans, use_analysis=False)
+        select_fields = _article_select_fields(has_trans=has_trans)
         rows = conn.execute(
             f"""
             SELECT

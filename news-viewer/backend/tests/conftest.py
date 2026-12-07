@@ -11,7 +11,12 @@ from fastapi.testclient import TestClient
 import main
 
 
-def _init_schema(db_path: Path, *, with_translations: bool = True) -> None:
+def _init_schema(
+    db_path: Path,
+    *,
+    with_translations: bool = True,
+    with_analysis: bool = True,
+) -> None:
     """article-storage 계약과 일치하는 임시 SQLite 스키마를 생성한다."""
     with closing(sqlite3.connect(db_path)) as conn, conn:
         conn.execute(
@@ -31,20 +36,21 @@ def _init_schema(db_path: Path, *, with_translations: bool = True) -> None:
             )
             """
         )
-        conn.execute(
-            """
-            CREATE TABLE article_analysis (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                article_id     INTEGER NOT NULL REFERENCES articles(id),
-                summary        TEXT,
-                major_category TEXT,
-                sub_category   TEXT,
-                tags           TEXT,
-                analyzed_at    TEXT NOT NULL,
-                UNIQUE(article_id)
+        if with_analysis:
+            conn.execute(
+                """
+                CREATE TABLE article_analysis (
+                    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                    article_id     INTEGER NOT NULL REFERENCES articles(id),
+                    summary        TEXT,
+                    major_category TEXT,
+                    sub_category   TEXT,
+                    tags           TEXT,
+                    analyzed_at    TEXT NOT NULL,
+                    UNIQUE(article_id)
+                )
+                """
             )
-            """
-        )
         if with_translations:
             conn.execute(
                 """
@@ -229,6 +235,20 @@ def temp_db_without_translations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.fixture
+def temp_db_without_analysis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """article_analysis 테이블이 없는 DB 환경을 구성한다."""
+    db_path = tmp_path / "test_without_analysis_news.db"
+    _init_schema(db_path, with_translations=True, with_analysis=False)
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+    main._clear_briefing_cache()
+    try:
+        yield db_path
+    finally:
+        main._clear_briefing_cache()
+
+
+@pytest.fixture
 def seed_db(temp_db: Path) -> DbSeeder:
     """임시 DB에 테스트 데이터를 삽입하는 시더 객체를 반환한다."""
     return DbSeeder(temp_db)
@@ -241,7 +261,20 @@ def seed_legacy_db(temp_db_without_translations: Path) -> DbSeeder:
 
 
 @pytest.fixture
+def seed_db_without_analysis(temp_db_without_analysis: Path) -> DbSeeder:
+    """article_analysis 테이블이 없는 임시 DB용 시더 객체를 반환한다."""
+    return DbSeeder(temp_db_without_analysis)
+
+
+@pytest.fixture
 def client(temp_db: Path):
     """임시 DB가 바인딩된 FastAPI TestClient를 반환한다."""
+    with TestClient(main.app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def client_without_analysis(temp_db_without_analysis: Path):
+    """article_analysis 테이블이 없는 임시 DB가 바인딩된 FastAPI TestClient를 반환한다."""
     with TestClient(main.app) as test_client:
         yield test_client

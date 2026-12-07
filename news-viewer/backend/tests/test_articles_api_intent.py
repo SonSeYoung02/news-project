@@ -116,9 +116,9 @@ def test_articles_empty_db_returns_empty_list_and_zero_total(client):
     }
 
 
-def test_articles_combined_category_source_and_q_filters(client, seed_db):
-    """category·source·q 필터를 함께 전달하면 모든 조건을 동시에 만족하는 기사만 조회한다."""
-    # 대상 1: raw category는 IT지만 article_analysis가 AI로 보강되었고 source/q 모두 일치
+def test_복합_필터는_article_analysis가_있어도_무시하고_articles_값만으로_조회한다(client, seed_db):
+    """category·source·q 필터를 함께 전달하면 article_analysis가 있어도 무시하고 articles 값만 기준으로 조회한다."""
+    # 대상 1: articles.major_category는 IT지만 article_analysis가 AI로 채워져 있음
     target_id = seed_db.article(
         article_id=10,
         source="devto",
@@ -163,14 +163,28 @@ def test_articles_combined_category_source_and_q_filters(client, seed_db):
         crawled_at="2026-11-10T12:03:00",
     )
 
-    resp = client.get(
+    ai_resp = client.get(
         "/articles",
         params={"category": "AI", "source": "devto", "q": "에이전트"},
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["total"] == 1
-    assert [a["id"] for a in body["articles"]] == [10]
+    assert ai_resp.status_code == 200
+    ai_body = ai_resp.json()
+    assert ai_body["total"] == 0
+    assert ai_body["articles"] == []
+
+    it_resp = client.get(
+        "/articles",
+        params={"category": "IT", "source": "devto", "q": "에이전트"},
+    )
+    assert it_resp.status_code == 200
+    it_body = it_resp.json()
+    assert it_body["total"] == 2
+    assert [a["id"] for a in it_body["articles"]] == [12, 10]
+    article_10 = next(a for a in it_body["articles"] if a["id"] == 10)
+    assert article_10["summary"] == "기존 요약"
+    assert article_10["major_category"] == "IT"
+    assert article_10["sub_category"] == "LLM"
+    assert article_10["tags"] == ["AI"]
 
 
 def test_articles_tags_deserialized_as_list(client, seed_db):
@@ -237,25 +251,25 @@ def test_articles_non_array_or_mixed_tags_normalized_to_string_list(client, seed
 
 
 @pytest.mark.parametrize(
-    ("analysis_tags", "expected_tags"),
+    "analysis_tags",
     [
-        ("null", []),
-        ("{}", []),
-        ('["분석태그", 42]', ["분석태그"]),
+        "null",
+        "{}",
+        '["분석태그", 42]',
     ],
 )
-def test_article_analysis_non_array_tags_normalized_to_string_list(client, seed_db, analysis_tags, expected_tags):
-    """article_analysis.tags에 비배열 JSON이나 비문자열 요소가 있어도 목록·상세 API는 200과 문자열 배열만 반환한다."""
+def test_article_analysis에_태그가_있어도_무시하고_articles_태그만_반환한다(client, seed_db, analysis_tags):
+    """article_analysis.tags에 값이 있어도 무시하고 목록·상세 API는 articles.tags 값만 반환한다."""
     seed_db.article(article_id=1, tags='["원본태그"]')
     seed_db.analysis(article_id=1, tags=analysis_tags)
 
     list_resp = client.get("/articles")
     assert list_resp.status_code == 200
-    assert list_resp.json()["articles"][0]["tags"] == expected_tags
+    assert list_resp.json()["articles"][0]["tags"] == ["원본태그"]
 
     detail_resp = client.get("/articles/1")
     assert detail_resp.status_code == 200
-    assert detail_resp.json()["tags"] == expected_tags
+    assert detail_resp.json()["tags"] == ["원본태그"]
 
 
 def test_articles_list_response_matches_schema_contract(client, seed_db):
@@ -281,8 +295,8 @@ def test_articles_list_response_matches_schema_contract(client, seed_db):
     assert set(payload["articles"][0].keys()) == set(Article.model_fields.keys())
 
 
-def test_article_detail_returns_single_article_with_analysis_coalesce(client, seed_db):
-    """존재하는 ID로 GET /articles/{id} 요청 시 article_analysis가 COALESCE 병합된 단일 Article을 반환한다."""
+def test_기사_상세는_article_analysis에_값이_있어도_무시하고_articles_값만_반환한다(client, seed_db):
+    """존재하는 ID로 GET /articles/{id} 요청 시 article_analysis에 값이 있어도 무시하고 articles 값만 반환한다."""
     seed_db.article(
         article_id=42,
         url="https://example.com/42",
@@ -311,10 +325,10 @@ def test_article_detail_returns_single_article_with_analysis_coalesce(client, se
     Article.model_validate(data)
 
     assert data["id"] == 42
-    assert data["summary"] == "LLM 보강 요약"
-    assert data["major_category"] == "AI"
-    assert data["sub_category"] == "에이전트"
-    assert data["tags"] == ["AI", "LLM"]
+    assert data["summary"] == "기본 요약"
+    assert data["major_category"] == "IT"
+    assert data["sub_category"] == "일반"
+    assert data["tags"] == ["기본"]
     assert data["translation_status"] == "not_needed"
 
 
