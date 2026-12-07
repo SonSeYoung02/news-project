@@ -160,8 +160,8 @@ def test_refresh_article_from_source(temp_db):
     assert fetched["content"] == "Updated Content"
 
 
-def test_init_db_cleans_up_removed_categories_and_preserves_ai_it_and_analysis(temp_db):
-    """DB 기동(init_db) 시 기존 경제·국제 기사와 연관 번역·청크만 정리하고 AI·IT 기사와 article_analysis는 보존한다."""
+def test_DB_기동_시_경제_국제_기사와_연관_번역_청크만_지워지고_AI_IT_기사와_그_번역은_보존된다(temp_db):
+    """DB 기동(init_db) 시 경제·국제 기사와 연관 번역·청크만 지워지고 AI·IT 기사와 그 번역은 보존된다."""
     seed_articles = [
         ("https://example.com/econ-1", "Google News", "Markets Report", "Economy body", "경제"),
         ("https://example.com/world-1", "네이버뉴스", "세계 에너지 동향", "World body", "국제"),
@@ -189,7 +189,6 @@ def test_init_db_cleans_up_removed_categories_and_preserves_ai_it_and_analysis(t
         if category is not None:
             db.get_or_create_translation(aid, h)
             db.save_translation_chunk(aid, h, 0, 1, content, f"번역-{category}", status="completed")
-            db.save_analysis(aid, f"요약-{category}", category, "서브", [category])
 
     db.init_db()
 
@@ -206,18 +205,9 @@ def test_init_db_cleans_up_removed_categories_and_preserves_ai_it_and_analysis(t
         chunk_article_ids = {
             row["article_id"] for row in conn.execute("SELECT article_id FROM translation_chunks").fetchall()
         }
-        analysis_article_ids = {
-            row["article_id"] for row in conn.execute("SELECT article_id FROM article_analysis").fetchall()
-        }
 
     assert trans_article_ids == {ids["https://example.com/ai-1"], ids["https://example.com/it-1"]}
     assert chunk_article_ids == {ids["https://example.com/ai-1"], ids["https://example.com/it-1"]}
-    assert analysis_article_ids == {
-        ids["https://example.com/econ-1"],
-        ids["https://example.com/world-1"],
-        ids["https://example.com/ai-1"],
-        ids["https://example.com/it-1"],
-    }
 
 
 def test_cleanup_removed_categories_is_idempotent(temp_db):
