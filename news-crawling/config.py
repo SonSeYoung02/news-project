@@ -50,7 +50,7 @@ DEADLINE_MINUTE = int(os.environ.get("DEADLINE_MINUTE", "0"))
 # 긴 기사 분할 크기 (문자 수 기준, 약 1,500 ~ 2,000자)
 CHUNK_MAX_CHARS = int(os.environ.get("CHUNK_MAX_CHARS", "2000"))
 
-MAJOR_CATEGORIES = ["AI", "IT", "경제", "국제"]
+MAJOR_CATEGORIES = ["AI", "IT"]
 
 CRAWL_HEADERS = {
     "User-Agent": (

@@ -12,6 +12,8 @@ from config import DB_PATH
 
 logger = logging.getLogger(__name__)
 
+REMOVED_CATEGORIES = ("경제", "국제")
+
 
 def _get_active_db_path() -> Path:
     return Path(os.environ.get("DB_PATH", str(DB_PATH)))
@@ -108,6 +110,61 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_translations_article_id ON article_translations(article_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_lookup ON translation_chunks(article_id, content_hash)")
         conn.commit()
+        _cleanup_removed_categories(conn)
+
+
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _cleanup_removed_categories(conn: sqlite3.Connection) -> int:
+    """제거된 Category(경제·국제) 기사와 연관 번역·청크 레코드를 정리한다.
+    article_analysis 테이블은 별도 이슈 범위이므로 건드리지 않는다."""
+    if not _table_exists(conn, "articles"):
+        return 0
+
+    placeholders = ", ".join("?" for _ in REMOVED_CATEGORIES)
+    has_target = conn.execute(
+        f"SELECT 1 FROM articles WHERE major_category IN ({placeholders}) LIMIT 1",
+        REMOVED_CATEGORIES,
+    ).fetchone()
+    if not has_target:
+        return 0
+
+    target_ids_sql = f"SELECT id FROM articles WHERE major_category IN ({placeholders})"
+    if _table_exists(conn, "translation_chunks"):
+        conn.execute(
+            f"DELETE FROM translation_chunks WHERE article_id IN ({target_ids_sql})",
+            REMOVED_CATEGORIES,
+        )
+    if _table_exists(conn, "article_translations"):
+        conn.execute(
+            f"DELETE FROM article_translations WHERE article_id IN ({target_ids_sql})",
+            REMOVED_CATEGORIES,
+        )
+    conn.execute(
+        f"DELETE FROM articles WHERE major_category IN ({placeholders})",
+        REMOVED_CATEGORIES,
+    )
+    deleted_count = conn.execute("SELECT changes()").fetchone()[0]
+    conn.commit()
+    if deleted_count > 0:
+        logger.info(
+            "제거된 카테고리(%s) 기존 기사 %d건과 연관 번역 데이터를 정리했습니다.",
+            "·".join(REMOVED_CATEGORIES),
+            deleted_count,
+        )
+    return deleted_count
+
+
+def cleanup_removed_categories() -> int:
+    """기존 DB의 경제·국제 기사와 연관 번역·청크 레코드를 정리하고 삭제된 기사 수를 반환한다."""
+    with _connect() as conn:
+        return _cleanup_removed_categories(conn)
 
 
 @contextmanager
