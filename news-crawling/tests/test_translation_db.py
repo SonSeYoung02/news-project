@@ -158,3 +158,81 @@ def test_refresh_article_from_source(temp_db):
     fetched = db.get_article_by_url(article["url"])
     assert fetched["title"] == "Updated Title"
     assert fetched["content"] == "Updated Content"
+
+
+def test_init_db_cleans_up_removed_categories_and_preserves_ai_it_and_analysis(temp_db):
+    """DB 기동(init_db) 시 기존 경제·국제 기사와 연관 번역·청크만 정리하고 AI·IT 기사와 article_analysis는 보존한다."""
+    seed_articles = [
+        ("https://example.com/econ-1", "Google News", "Markets Report", "Economy body", "경제"),
+        ("https://example.com/world-1", "네이버뉴스", "세계 에너지 동향", "World body", "국제"),
+        ("https://example.com/ai-1", "Google News", "AI Model Launch", "AI body", "AI"),
+        ("https://example.com/it-1", "네이버뉴스", "클라우드 보안", "IT body", "IT"),
+        ("https://example.com/legacy-null", "네이버뉴스", "과거 미분류 기사", "Legacy body", None),
+    ]
+    ids: dict[str, int] = {}
+    for url, source, title, content, category in seed_articles:
+        assert db.save_article(
+            {
+                "url": url,
+                "source": source,
+                "title": title,
+                "content": content,
+                "published_at": "2026-11-12T00:00:00Z",
+                "crawled_at": "2026-11-12T01:00:00",
+                "major_category": category,
+            }
+        )
+        aid = db.get_article_id_by_url(url)
+        assert aid is not None
+        ids[url] = aid
+        h = db.compute_content_hash(title, content)
+        if category is not None:
+            db.get_or_create_translation(aid, h)
+            db.save_translation_chunk(aid, h, 0, 1, content, f"번역-{category}", status="completed")
+            db.save_analysis(aid, f"요약-{category}", category, "서브", [category])
+
+    db.init_db()
+
+    assert db.get_article_by_url("https://example.com/econ-1") is None
+    assert db.get_article_by_url("https://example.com/world-1") is None
+    assert db.get_article_by_url("https://example.com/ai-1") is not None
+    assert db.get_article_by_url("https://example.com/it-1") is not None
+    assert db.get_article_by_url("https://example.com/legacy-null") is not None
+
+    with db._connect() as conn:
+        trans_article_ids = {
+            row["article_id"] for row in conn.execute("SELECT article_id FROM article_translations").fetchall()
+        }
+        chunk_article_ids = {
+            row["article_id"] for row in conn.execute("SELECT article_id FROM translation_chunks").fetchall()
+        }
+        analysis_article_ids = {
+            row["article_id"] for row in conn.execute("SELECT article_id FROM article_analysis").fetchall()
+        }
+
+    assert trans_article_ids == {ids["https://example.com/ai-1"], ids["https://example.com/it-1"]}
+    assert chunk_article_ids == {ids["https://example.com/ai-1"], ids["https://example.com/it-1"]}
+    assert analysis_article_ids == {
+        ids["https://example.com/econ-1"],
+        ids["https://example.com/world-1"],
+        ids["https://example.com/ai-1"],
+        ids["https://example.com/it-1"],
+    }
+
+
+def test_cleanup_removed_categories_is_idempotent(temp_db):
+    """경제·국제 기사가 없을 때 cleanup_removed_categories()를 반복 실행해도 0건을 반환하고 안전하다."""
+    db.save_article(
+        {
+            "url": "https://example.com/ai-only",
+            "source": "arXiv",
+            "title": "AI Paper",
+            "content": "Paper abstract",
+            "published_at": "2026-11-12T00:00:00Z",
+            "crawled_at": "2026-11-12T01:00:00",
+            "major_category": "AI",
+        }
+    )
+    assert db.cleanup_removed_categories() == 0
+    assert db.cleanup_removed_categories() == 0
+    assert db.get_article_by_url("https://example.com/ai-only") is not None
