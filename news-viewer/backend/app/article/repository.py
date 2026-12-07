@@ -28,7 +28,7 @@ def find_paginated(
         params: list = []
 
         if category:
-            conditions.append("COALESCE(aa.major_category, a.major_category) = ?")
+            conditions.append("a.major_category = ?")
             params.append(category)
         if source:
             conditions.append("a.source = ?")
@@ -42,13 +42,13 @@ def find_paginated(
                         OR (at.status = 'completed' AND at.translated_title LIKE ? ESCAPE '\\')
                         OR a.content LIKE ? ESCAPE '\\'
                         OR (at.status = 'completed' AND at.translated_content LIKE ? ESCAPE '\\')
-                        OR COALESCE(aa.summary, a.summary) LIKE ? ESCAPE '\\'
+                        OR a.summary LIKE ? ESCAPE '\\'
                     )"""
                 )
                 params.extend([like_pattern] * 5)
             else:
                 conditions.append(
-                    "(a.title LIKE ? ESCAPE '\\' OR a.content LIKE ? ESCAPE '\\' OR COALESCE(aa.summary, a.summary) LIKE ? ESCAPE '\\')"
+                    "(a.title LIKE ? ESCAPE '\\' OR a.content LIKE ? ESCAPE '\\' OR a.summary LIKE ? ESCAPE '\\')"
                 )
                 params.extend([like_pattern] * 3)
 
@@ -64,11 +64,10 @@ def find_paginated(
         )
         base_query = f"""
             FROM articles a
-            LEFT JOIN article_analysis aa ON aa.article_id = a.id
             {trans_join}
             {where}
         """
-        select_fields = _article_select_fields(has_trans=has_trans, use_analysis=True)
+        select_fields = _article_select_fields(has_trans=has_trans)
 
         total = conn.execute(f"SELECT COUNT(*) {base_query}", params).fetchone()[0]
         rows = conn.execute(
@@ -96,13 +95,12 @@ def find_by_id(article_id: int) -> Optional[dict]:
             if has_trans
             else ""
         )
-        select_fields = _article_select_fields(has_trans=has_trans, use_analysis=True)
+        select_fields = _article_select_fields(has_trans=has_trans)
         row = conn.execute(
             f"""
             SELECT
                 {select_fields}
             FROM articles a
-            LEFT JOIN article_analysis aa ON aa.article_id = a.id
             {trans_join}
             WHERE a.id = ?
             """,

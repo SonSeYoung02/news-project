@@ -64,22 +64,13 @@ def map_row_to_dict(row) -> dict:
     return mapper(row)
 
 
-def _article_select_fields(has_trans: bool, use_analysis: bool) -> str:
-    meta_fields = (
-        """
-        COALESCE(aa.summary, a.summary) AS summary,
-        COALESCE(aa.major_category, a.major_category) AS major_category,
-        COALESCE(aa.sub_category, a.sub_category) AS sub_category,
-        COALESCE(aa.tags, a.tags) AS tags
-        """
-        if use_analysis
-        else """
+def _article_select_fields(has_trans: bool) -> str:
+    meta_fields = """
         a.summary AS summary,
         a.major_category AS major_category,
         a.sub_category AS sub_category,
         a.tags AS tags
-        """
-    )
+    """
     if has_trans:
         return f"""
             a.id, a.url, a.source,

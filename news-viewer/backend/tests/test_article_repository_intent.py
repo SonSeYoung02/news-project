@@ -1,4 +1,4 @@
-"""app.article.repository SQLite 조회·COALESCE·번역 폴백·파라미터 바인딩 의도 기반 테스트."""
+"""app.article.repository SQLite 조회·번역 폴백·파라미터 바인딩 의도 기반 테스트."""
 
 import pytest
 
@@ -6,9 +6,9 @@ from app.article import repository
 from app.common.database import compute_content_hash
 
 
-def test_coalesce_prioritizes_article_analysis_and_falls_back_per_column(seed_db):
-    """article_analysis 값이 있으면 우선하고, 없거나 컬럼이 NULL이면 articles 기본값으로 폴백한다."""
-    # 1. 전체 분석 보강 기사
+def test_기사_조회는_article_analysis에_값이_있어도_무시하고_articles_값만_반환한다(seed_db):
+    """article_analysis에 전체 또는 일부 컬럼 값이 있어도 무시하고 articles 값만 반환한다."""
+    # 1. 전체 분석 행이 함께 있는 기사
     seed_db.article(
         article_id=1,
         title="기사 1",
@@ -26,7 +26,7 @@ def test_coalesce_prioritizes_article_analysis_and_falls_back_per_column(seed_db
         tags='["AI", "에이전트"]',
     )
 
-    # 2. 일부 컬럼만 보강된 기사 (summary만 존재, 나머지 NULL → articles 기본값 유지)
+    # 2. 일부 컬럼만 채워진 분석 행이 있는 기사
     seed_db.article(
         article_id=2,
         title="기사 2",
@@ -59,12 +59,12 @@ def test_coalesce_prioritizes_article_analysis_and_falls_back_per_column(seed_db
     assert total == 3
     by_id = {row["id"]: row for row in rows}
 
-    assert by_id[1]["summary"] == "보강 요약 1"
-    assert by_id[1]["major_category"] == "AI"
-    assert by_id[1]["sub_category"] == "LLM"
-    assert by_id[1]["tags"] == ["AI", "에이전트"]
+    assert by_id[1]["summary"] == "기본 요약 1"
+    assert by_id[1]["major_category"] == "IT"
+    assert by_id[1]["sub_category"] == "일반"
+    assert by_id[1]["tags"] == ["기본태그"]
 
-    assert by_id[2]["summary"] == "보강 요약 2"
+    assert by_id[2]["summary"] == "기본 요약 2"
     assert by_id[2]["major_category"] == "경제"
     assert by_id[2]["sub_category"] == "거시"
     assert by_id[2]["tags"] == ["금리"]
@@ -76,12 +76,14 @@ def test_coalesce_prioritizes_article_analysis_and_falls_back_per_column(seed_db
 
     detail1 = repository.find_by_id(1)
     assert detail1 is not None
-    assert detail1["summary"] == "보강 요약 1"
-    assert detail1["major_category"] == "AI"
+    assert detail1["summary"] == "기본 요약 1"
+    assert detail1["major_category"] == "IT"
+    assert detail1["sub_category"] == "일반"
+    assert detail1["tags"] == ["기본태그"]
 
 
-def test_coalesce_applies_to_category_filter_and_summary_search(seed_db):
-    """카테고리 필터와 요약 검색은 원문 기본값이 아니라 COALESCE 병합 결과를 기준으로 동작한다."""
+def test_카테고리_필터와_요약_검색은_article_analysis를_무시하고_articles_기준으로_동작한다(seed_db):
+    """카테고리 필터와 요약 검색은 article_analysis 값이 있어도 무시하고 articles 값만 기준으로 동작한다."""
     seed_db.article(
         article_id=10,
         title="중립 제목",
@@ -95,10 +97,10 @@ def test_coalesce_applies_to_category_filter_and_summary_search(seed_db):
         major_category="AI",
     )
 
-    assert repository.find_paginated(page=1, size=10, offset=0, category="AI")[0] == 1
-    assert repository.find_paginated(page=1, size=10, offset=0, category="IT")[0] == 0
-    assert repository.find_paginated(page=1, size=10, offset=0, q="신규보강요약")[0] == 1
-    assert repository.find_paginated(page=1, size=10, offset=0, q="폐기된원문요약")[0] == 0
+    assert repository.find_paginated(page=1, size=10, offset=0, category="AI")[0] == 0
+    assert repository.find_paginated(page=1, size=10, offset=0, category="IT")[0] == 1
+    assert repository.find_paginated(page=1, size=10, offset=0, q="신규보강요약")[0] == 0
+    assert repository.find_paginated(page=1, size=10, offset=0, q="폐기된원문요약")[0] == 1
 
 
 def test_completed_translation_with_matching_hash_prioritizes_korean(seed_db):
