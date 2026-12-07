@@ -35,20 +35,7 @@ def init_db() -> None:
                 tags           TEXT
             )
         """)
-        # 2. 기존 분석 결과 테이블 (이전 데이터 보존용)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS article_analysis (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                article_id     INTEGER NOT NULL REFERENCES articles(id),
-                summary        TEXT,
-                major_category TEXT,
-                sub_category   TEXT,
-                tags           TEXT,
-                analyzed_at    TEXT NOT NULL,
-                UNIQUE(article_id)
-            )
-        """)
-        # 3. 한국어 번역 테이블 (신규)
+        # 2. 한국어 번역 테이블
         conn.execute("""
             CREATE TABLE IF NOT EXISTS article_translations (
                 id                 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,7 +54,7 @@ def init_db() -> None:
                 UNIQUE(article_id, content_hash)
             )
         """)
-        # 4. 긴 본문 분할 조각(Chunks) 테이블 (신규)
+        # 3. 긴 본문 분할 조각(Chunks) 테이블
         conn.execute("""
             CREATE TABLE IF NOT EXISTS translation_chunks (
                 id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,7 +69,7 @@ def init_db() -> None:
                 UNIQUE(article_id, content_hash, chunk_index)
             )
         """)
-        # 5. 일일 무료 호출 한도 및 사용량 추적 테이블 (신규)
+        # 4. 일일 무료 호출 한도 및 사용량 추적 테이블
         conn.execute("""
             CREATE TABLE IF NOT EXISTS translation_quota (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,7 +79,7 @@ def init_db() -> None:
                 last_request_at TEXT
             )
         """)
-        # 6. 프로세스 중복 실행 방지 락 테이블 (신규)
+        # 5. 프로세스 중복 실행 방지 락 테이블
         conn.execute("""
             CREATE TABLE IF NOT EXISTS crawl_locks (
                 name        TEXT PRIMARY KEY,
@@ -107,6 +94,9 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_translations_status ON article_translations(status)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_translations_article_id ON article_translations(article_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_lookup ON translation_chunks(article_id, content_hash)")
+
+        # 폐기된 article_analysis 테이블 정리 (기존 DB 멱등 마이그레이션)
+        conn.execute("DROP TABLE IF EXISTS article_analysis")
         conn.commit()
 
 
@@ -516,47 +506,6 @@ def release_crawl_lock(name: str = "nightly_crawl") -> bool:
         conn.execute("DELETE FROM crawl_locks WHERE name = ?", (name,))
         conn.commit()
         return True
-
-
-# --- 기존 분석 호환 함수 (보존) ---
-
-
-def save_analysis(
-    article_id: int,
-    summary: str,
-    major_category: str,
-    sub_category: str,
-    tags: list,
-) -> bool:
-    tags_json = json.dumps(tags, ensure_ascii=False)
-    with _connect() as conn:
-        try:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO article_analysis
-                    (article_id, summary, major_category, sub_category, tags, analyzed_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    article_id,
-                    summary,
-                    major_category,
-                    sub_category,
-                    tags_json,
-                    datetime.now().isoformat(),
-                ),
-            )
-            conn.commit()
-            return conn.execute("SELECT changes()").fetchone()[0] > 0
-        except sqlite3.Error as e:
-            logger.error("분석 결과 저장 실패 article_id=%s: %s", article_id, e)
-            return False
-
-
-def has_analysis(article_id: int) -> bool:
-    with _connect() as conn:
-        row = conn.execute("SELECT 1 FROM article_analysis WHERE article_id = ?", (article_id,)).fetchone()
-        return row is not None
 
 
 def update_article_translation(article: dict) -> bool:
